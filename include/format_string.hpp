@@ -1,38 +1,25 @@
 #pragma once
 
+#include <array>
 #include <expected>
+#include <stdexcept>
 
 #include "types.hpp"
 
 namespace stdx::details {
 
-// Шаблонный класс для хранения форматирующей строчки и ее особенностей
-// ваш код здесь
-class format_string {
-    // ваш код здесь
-};
-
-// Пользовательский литерал
-/*
-ваш код здесь
-ваш код здесь operator"" _fs()  сигнатуру также поменяйте
-{
-ваш код здесь
-}
-*/
+template <fixed_string str>
+struct format_string;
 
 // Функция для получения количества плейсхолдеров и проверки корректности формирующей строки
-// Функция закомментирована, так как еще не реализованы классы, которые она использует
-/*
-// Сделайте эту свободную функцию методом класса format_string
-template<fixed_string str>
-consteval std::expected<size_t, parse_error> get_number_placeholders() {
+template <fixed_string str>
+consteval std::expected<size_t, parse_error> get_number_placeholders_impl() {
     constexpr size_t N = str.size();
     if (!N)
         return 0;
     size_t placeholder_count = 0;
     size_t pos = 0;
-    const size_t size = N - 1; // -1 для игнорирования нуль-терминатора
+    const size_t size = N - 1;  // -1 для игнорирования нуль-терминатора
 
     while (pos < size) {
         // Пропускаем все символы до '{'
@@ -84,13 +71,78 @@ consteval std::expected<size_t, parse_error> get_number_placeholders() {
 
     return placeholder_count;
 }
-*/
 
 // Функция для получения позиций плейсхолдеров
+template <fixed_string str>
+consteval format_string<str>::placeholder_positions_t get_placeholder_positions_impl() {
+    using return_type = format_string<str>::placeholder_positions_t;
+    constexpr auto number_placeholders = format_string<str>::number_placeholders;
 
-// ваш код здесь
-void get_placeholder_positions() {  // сигнатуру тоже нужно изменить
-    // ваш код здесь
+    if constexpr (number_placeholders == 0u)
+        return return_type{};
+    return_type positions{};
+    auto current_position = positions.begin();
+
+    size_t pos = 0;
+    const size_t size = str.size() - 1;  // -1 для игнорирования нуль-терминатора
+
+    while (pos < size) {
+        // Пропускаем все символы до '{'
+        if (str.data[pos] != '{') {
+            ++pos;
+            continue;
+        }
+
+        std::pair<size_t, size_t> position{pos, 0};
+
+        while (str.data[++pos] != '}') {
+            continue;
+        }
+
+        position.second = pos;
+        *current_position++ = std::move(position);
+
+        ++pos;
+    }
+
+    return positions;
 }
 
-} // namespace stdx::details
+// Шаблонный класс для хранения форматирующей строчки и ее особенностей
+template <fixed_string str>
+struct format_string {
+    static constexpr auto number_placeholders = [] {
+        constexpr auto result = get_number_placeholders_impl<str>();
+        if constexpr (!result.has_value()) {
+            constexpr auto err = result.error();
+            static_assert(false, err);
+        }
+
+        return result.value();
+    }();
+    using placeholder_positions_t = std::array<std::pair<size_t, size_t>, number_placeholders>;
+    static constexpr auto placeholder_positions = get_placeholder_positions_impl<str>();
+
+    consteval static std::expected<size_t, parse_error> get_number_placeholders();
+    consteval static placeholder_positions_t get_placeholder_positions();
+    static constexpr fixed_string fmt = str;
+};
+
+// Пользовательский литерал
+
+template <fixed_string str>
+consteval auto operator""_fs() {
+    return format_string<str>{};
+}
+
+template <fixed_string str>
+consteval std::expected<size_t, parse_error> format_string<str>::get_number_placeholders() {
+    return get_number_placeholders_impl<str>();
+}
+
+template <fixed_string str>
+consteval typename format_string<str>::placeholder_positions_t format_string<str>::get_placeholder_positions() {
+    return get_placeholder_positions_impl<str>();
+}
+
+}  // namespace stdx::details
